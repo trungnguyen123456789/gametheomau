@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI LỪA NÃO - Hand Gesture Game</title>
+    
+    <style>
+        :root {
+            --bg-color: #111;
+            --text-color: #fff;
+            --accent-color: #00ffcc;
+            --panel-bg: rgba(255, 255, 255, 0.1);
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+        }
+
+        /* --- UI Layout --- */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Camera Feed (Mirror Effect) */
+        .camera-wrapper {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 160px;
+            height: 120px;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid #555;
+            z-index: 10;
+        }
+
+        video, canvas {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Soi gương */
+        }
+
+        /* HUD */
+        #score-board {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            background: var(--panel-bg);
+            padding: 10px 20px;
+            border-radius: 8px;
+            z-index: 10;
+        }
+
+        #timer-bar-container {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 10px;
+            background: #333;
+        }
+
+        #timer-bar {
+            width: 100%;
+            height: 100%;
+            background: var(--accent-color);
+            transition: width 0.1s linear;
+        }
+
+        /* Main Game Area */
+        #stimulus-container {
+            z-index: 5;
+            text-align: center;
+        }
+
+        #main-text {
+            font-size: 120px;
+            font-weight: 900;
+            text-shadow: 0 0 20px rgba(0,0,0,0.8);
+            transition: transform 0.1s;
+        }
+
+        #status-msg {
+            font-size: 24px;
+            margin-top: 20px;
+            color: #aaa;
+            min-height: 30px;
+        }
+
+        #hand-status {
+            font-size: 18px;
+            margin-top: 10px;
+            padding: 5px 15px;
+            border-radius: 20px;
+            background: #222;
+            display: inline-block;
+        }
+        .status-open { color: #00ffcc; border: 1px solid #00ffcc; }
+        .status-fist { color: #ff00cc; border: 1px solid #ff00cc; }
+        .status-none { color: #555; border: 1px solid #555; }
+
+        /* Progress Ring for Holding */
+        #hold-indicator {
+            margin-top: 20px;
+            width: 200px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+            overflow: hidden;
+            display: none; /* Chỉ hiện khi đang chơi */
+        }
+        #hold-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #ff9900, #00ff00);
+            transition: width 0.1s linear;
+        }
+
+        /* Screens (Start / Game Over) */
+        .overlay-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+
+        h1 { margin: 0 0 10px; color: var(--accent-color); text-transform: uppercase; letter-spacing: 2px; }
+        p { max-width: 600px; text-align: center; line-height: 1.6; color: #ddd; }
+        
+        .rule-box {
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+            text-align: left;
+        }
+        .rule-row { margin: 5px 0; font-size: 18px; }
+        .cl-red { color: #ff4444; font-weight: bold; }
+        .cl-green { color: #44ff44; font-weight: bold; }
+        .cl-yellow { color: #ffff44; font-weight: bold; }
+        .cl-blue { color: #4444ff; font-weight: bold; }
+
+        button {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: var(--accent-color);
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-top: 20px;
+            transition: transform 0.2s;
+        }
+        button:hover { transform: scale(1.05); }
+
+        .hidden { display: none !important; }
+
+        /* Animation cho Feedback */
+        @keyframes pulse-green {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+        .correct-anim { animation: pulse-green 0.3s ease-in-out; }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen" class="overlay-screen">
+        <h1>AI LỪA NÃO</h1>
+        <p>Game kiểm tra phản xạ tay dựa trên MÀU SẮC, không phải nội dung.</p>
+        
+        <div class="rule-box">
+            <div class="rule-row"><span class="cl-red">MÀU ĐỎ</span> hoặc <span class="cl-green">XANH LÁ</span> ➔ 🖐️ <b>GIƠ TAY</b> (Mở)</div>
+            <div class="rule-row"><span class="cl-yellow">MÀU VÀNG</span> hoặc <span class="cl-blue">XANH DƯƠNG</span> ➔ ✊ <b>NẮM TAY</b> (Đấm)</div>
+        </div>
+        
+        <p style="font-size: 14px; color: #888;">*Cần cấp quyền Camera. Giữ tay ổn định để xác nhận.</p>
+        <button onclick="startGame()">BẮT ĐẦU</button>
+    </div>
+
+    <div id="game-over-screen" class="overlay-screen hidden">
+        <h1 style="color: #ff4444; font-size: 60px;">GAME OVER</h1>
+        <p id="final-reason" style="font-size: 20px; margin-bottom: 20px;">Lý do...</p>
+        <h2 id="final-score">Điểm: 0</h2>
+        <button onclick="resetGame()">CHƠI LẠI</button>
+    </div>
+
+    <div id="game-container">
+        <div class="camera-wrapper">
+            <video id="input_video"></video>
+            <canvas id="output_canvas" width="160px" height="120px" style="display:none"></canvas>
+        </div>
+
+        <div id="score-board">Điểm: <span id="score-val">0</span></div>
+
+        <div id="stimulus-container">
+            <div id="status-msg">Chuẩn bị...</div>
+            <div id="main-text">SẴN SÀNG</div>
+            <div id="hand-status" class="status-none">Không thấy tay</div>
+            
+            <div id="hold-indicator">
+                <div id="hold-fill"></div>
+            </div>
+            <div style="font-size: 12px; color: #666; margin-top: 5px;">Giữ đúng tay trong 0.7 giây</div>
+        </div>
+
+        <div id="timer-bar-container">
+            <div id="timer-bar"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        // --- CẤU HÌNH ---
+        const HOLD_REQUIRED_MS = 700; // Thời gian phải giữ tay đúng (ms)
+        const GRACE_PERIOD_MS = 600;  // Thời gian đầu mỗi lượt cho phép di chuyển tay (ms)
+        const INITIAL_ROUND_TIME = 2500; // Thời gian tối đa 1 lượt (ms)
+        const SPEED_INCREMENT = 50;   // Giảm thời gian mỗi level (ms)
+        
+        // --- TRẠNG THÁI GAME ---
+        let gameState = 'IDLE'; // IDLE, COUNTDOWN, PLAYING, GAMEOVER
+        let score = 0;
+        let roundTimeMax = INITIAL_ROUND_TIME;
+        let roundStartTime = 0;
+        let currentTargetGesture = ''; // 'OPEN' or 'FIST'
+        let currentHandPose = 'UNKNOWN';
+        let holdTimer = 0;
+        let lastFrameTime = 0;
+        
+        // --- DOM ELEMENTS ---
+        const videoElement = document.getElementById('input_video');
+        const mainText = document.getElementById('main-text');
+        const statusMsg = document.getElementById('status-msg');
+        const scoreEl = document.getElementById('score-val');
+        const timerBar = document.getElementById('timer-bar');
+        const handStatusEl = document.getElementById('hand-status');
+        const holdFill = document.getElementById('hold-fill');
+        const holdIndicator = document.getElementById('hold-indicator');
+
+        // --- MEDIAPIPE SETUP ---
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults(onResults);
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 320,
+            height: 240 // Giảm res để tối ưu FPS
+        });
+        
+        // Bắt đầu camera ngay lập tức (nhưng chưa start game logic)
+        camera.start();
+
+        // --- HÀM XỬ LÝ KẾT QUẢ TỪ MEDIAPIPE ---
+        function onResults(results) {
+            const now = performance.now();
+            const deltaTime = now - lastFrameTime;
+            lastFrameTime = now;
+
+            // 1. Nhận dạng tay
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                currentHandPose = detectGesture(landmarks);
+                updateHandStatusUI(currentHandPose);
+            } else {
+                currentHandPose = 'NONE';
+                updateHandStatusUI('NONE');
+            }
+
+            // 2. Logic Game Loop (chỉ chạy khi PLAYING)
+            if (gameState === 'PLAYING') {
+                updateGameLoop(now, deltaTime);
+            }
+        }
+
+        // --- THUẬT TOÁN ĐẾM NGÓN TAY ---
+        function detectGesture(landmarks) {
+            let fingersUp = 0;
+
+            // Ngón cái (Thumb): so sánh toạ độ X của đầu ngón (4) và khớp đốt (3)
+            // Lưu ý: Cần biết tay trái hay phải để so sánh đúng chiều. 
+            // Đơn giản hoá: so sánh khoảng cách từ đầu ngón cái đến gò ngón út (Pinky MCP - 17) 
+            // Nếu xa -> mở, gần -> đóng.
+            // Cách đơn giản hơn cho web cam mirror:
+            // Check đầu ngón (4) có nằm ngoài khớp (2) theo trục X không.
+            // Nhưng để robust nhất cho game này, ta dùng logic toạ độ Y cho 4 ngón kia, ngón cái check tương đối.
+            
+            // Logic ngón 2-5 (Index, Middle, Ring, Pinky): Đầu ngón (Tip) cao hơn khớp nối (PIP) -> Y nhỏ hơn (gốc toạ độ góc trên trái)
+            const fingerTips = [8, 12, 16, 20];
+            const fingerPips = [6, 10, 14, 18];
+
+            for (let i = 0; i < 4; i++) {
+                if (landmarks[fingerTips[i]].y < landmarks[fingerPips[i]].y) {
+                    fingersUp++;
+                }
+            }
+
+            // Logic ngón cái: kiểm tra offset X giữa Tip(4) và IP(3). 
+            // Nếu diff lớn -> duỗi.
+            // Để đơn giản cho game này, ta du di ngón cái. 
+            // FIST <= 1 ngón dựng (thường là ngón cái cụp hoặc duỗi nhẹ đều tính là đấm nếu 4 ngón kia cụp).
+            // OPEN >= 4 ngón dựng.
+
+            if (fingersUp >= 4) return 'OPEN'; 
+            // Cho phép ngón cái duỗi hay cụp đều được tính là Fist miễn là 4 ngón kia cụp
+            if (fingersUp === 0) return 'FIST';
+            if (fingersUp === 1) {
+                // Nếu chỉ có 1 ngón dựng, kiểm tra xem có phải ngón trỏ không (chỉ tay). 
+                // Nếu là ngón trỏ thì không phải Fist. Nếu là ngón cái thì OK.
+                if (landmarks[8].y < landmarks[6].y) return 'OTHER'; // Ngón trỏ dựng -> ko phải Fist
+                return 'FIST'; // Khả năng cao là ngón cái
+            }
+            
+            return 'OTHER';
+        }
+
+        function updateHandStatusUI(pose) {
+            handStatusEl.className = '';
+            if (pose === 'OPEN') {
+                handStatusEl.textContent = "🖐️ ĐANG GIƠ";
+                handStatusEl.classList.add('status-open');
+            } else if (pose === 'FIST') {
+                handStatusEl.textContent = "✊ ĐANG NẮM";
+                handStatusEl.classList.add('status-fist');
+            } else if (pose === 'NONE') {
+                handStatusEl.textContent = "🚫 Không thấy tay";
+                handStatusEl.classList.add('status-none');
+            } else {
+                handStatusEl.textContent = "⚠️ Tay chưa rõ";
+                handStatusEl.classList.add('status-none');
+            }
+        }
+
+        // --- GAME LOGIC LOOP ---
+        function updateGameLoop(now, deltaTime) {
+            const timeElapsed = now - roundStartTime;
+            
+            // Cập nhật thanh thời gian
+            const timeLeft = roundTimeMax - timeElapsed;
+            const pct = Math.max(0, (timeLeft / roundTimeMax) * 100);
+            timerBar.style.width = pct + '%';
+
+            // Check Hết giờ
+            if (timeLeft <= 0) {
+                gameOver("Hết giờ! Bạn quá chậm.");
+                return;
+            }
+
+            // Giai đoạn Grace Period (Thời gian di chuyển tay)
+            if (timeElapsed < GRACE_PERIOD_MS) {
+                statusMsg.textContent = "Di chuyển tay...";
+                holdTimer = 0;
+                holdFill.style.width = '0%';
+                return;
+            }
+
+            statusMsg.textContent = "GIỮ YÊN!";
+
+            // Kiểm tra điều kiện thắng
+            if (currentHandPose === currentTargetGesture) {
+                holdTimer += deltaTime;
+            } else {
+                // Reset nếu sai tư thế (phạt nặng để chống cheat lắc tay)
+                holdTimer = 0; 
+            }
+
+            // Hiển thị tiến độ giữ tay
+            const holdPct = Math.min(100, (holdTimer / HOLD_REQUIRED_MS) * 100);
+            holdFill.style.width = holdPct + '%';
+
+            // PASS LEVEL
+            if (holdTimer >= HOLD_REQUIRED_MS) {
+                levelUp();
+            }
+        }
+
+        // --- LEVEL CONTROL ---
+        
+        const COLORS = [
+            { name: 'red', hex: '#ff3333', type: 'OPEN' },     // Đỏ -> GIƠ
+            { name: 'green', hex: '#33ff33', type: 'OPEN' },   // Xanh lá -> GIƠ
+            { name: 'yellow', hex: '#ffff33', type: 'FIST' },  // Vàng -> NẮM
+            { name: 'blue', hex: '#3333ff', type: 'FIST' }     // Xanh dương -> NẮM
+        ];
+        
+        const TEXTS = ["GIƠ", "NẮM", "MỞ", "ĐẤM", "KÉO", "BÚA", "LÁ", "VÀNG", "ĐỎ", "XANH"];
+
+        function nextRound() {
+            // Reset state
+            holdTimer = 0;
+            holdFill.style.width = '0%';
+            roundStartTime = performance.now();
+            
+            // Random đề bài
+            const colorObj = COLORS[Math.floor(Math.random() * COLORS.length)];
+            const textContent = TEXTS[Math.floor(Math.random() * TEXTS.length)];
+            
+            // Apply logic
+            currentTargetGesture = colorObj.type;
+            
+            // Update UI
+            mainText.textContent = textContent;
+            mainText.style.color = colorObj.hex;
+            
+            // Animation nhẹ cho chữ để người chơi nhận ra đổi lượt
+            mainText.style.transform = "scale(0.8)";
+            setTimeout(() => mainText.style.transform = "scale(1)", 100);
+        }
+
+        function levelUp() {
+            score++;
+            scoreEl.textContent = score;
+            
+            // Feedback visual
+            mainText.classList.add('correct-anim');
+            setTimeout(() => mainText.classList.remove('correct-anim'), 300);
+
+            // Tăng khó: Giảm thời gian chơi mỗi lượt
+            if (roundTimeMax > 1200) {
+                roundTimeMax -= SPEED_INCREMENT;
+            }
+
+            nextRound();
+        }
+
+        function gameOver(reason) {
+            gameState = 'GAMEOVER';
+            document.getElementById('game-over-screen').classList.remove('hidden');
+            document.getElementById('final-score').textContent = "Điểm của bạn: " + score;
+            document.getElementById('final-reason').textContent = reason;
+            holdIndicator.style.display = 'none';
+        }
+
+        // --- FLOW CONTROL ---
+
+        function startGame() {
+            document.getElementById('start-screen').classList.add('hidden');
+            score = 0;
+            scoreEl.textContent = "0";
+            roundTimeMax = INITIAL_ROUND_TIME;
+            
+            gameState = 'COUNTDOWN';
+            mainText.style.color = '#fff';
+            let count = 3;
+            
+            statusMsg.textContent = "Chuẩn bị tay trước camera...";
+            
+            const countInt = setInterval(() => {
+                mainText.textContent = count;
+                count--;
+                if (count < 0) {
+                    clearInterval(countInt);
+                    gameState = 'PLAYING';
+                    holdIndicator.style.display = 'block';
+                    nextRound();
+                }
+            }, 1000);
+            
+            // Hiển thị ngay số 3
+            mainText.textContent = "3";
+        }
+
+        function resetGame() {
+            document.getElementById('game-over-screen').classList.add('hidden');
+            startGame();
+        }
+
+    </script>
+</body>
+</html>
